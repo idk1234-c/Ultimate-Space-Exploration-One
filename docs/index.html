@@ -40,11 +40,11 @@
 (function(){
 "use strict";
 // ---- world constants (scaled "toy" solar system, planar 2D physics rendered in 3D) ----
-var R = 100, ATMO = 115, MU = 1.5e5;          // planet radius, atmosphere edge, mu = g0*R^2 (g0 = 15)
+var R = 100, ATMO = 115, MU = 3e4;          // planet radius, atmosphere edge, mu = g0*R^2 (g0 = 15)
 var G0 = MU / (R * R);
 var STAGES = [
-  { dry: 2.0, fuel: 24, thrust: 100, ve: 45 }, // stage 1: engine + 2 tanks + decoupler
-  { dry: 2.3, fuel: 8,  thrust: 20,  ve: 45 }  // stage 2: engine + tank + decoupler + pod
+  { dry: 2.0, fuel: 30, thrust: 160, ve: 45 }, // stage 1: engine + 2 tanks + decoupler
+  { dry: 2.3, fuel: 8,  thrust: 30,  ve: 45 }  // stage 2: engine + tank + decoupler + pod
 ];
 var HINTS = {
   idle:  "LAUNCH when ready. Then pitch east (drag the left side / hold W) slowly as you climb.",
@@ -58,6 +58,7 @@ var HINTS = {
 // ---- state ----
 var pos = new THREE.Vector2(0, R + 1.0), vel = new THREE.Vector2(0, 0);
 var angle = 0, pitchRate = 0, throttle = 0, si = 0, fuel = STAGES[0].fuel;
+var AP = /[?&]autopilot=1/.test(location.search);
 var mode = "idle"; // idle | flying | won | crash
 var debris = [], trail = [], trailTick = 0;
 
@@ -234,8 +235,17 @@ var last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   var dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (mode === "flying" && AP) {
+    if (fuel === 0 && si < STAGES.length - 1) doStage();
+    var altA = pos.length() - R, opA = orbitParams();
+    var target = Math.min(Math.PI / 2, Math.max(0, (altA - 4) / 50) * Math.PI / 2);
+    pitchRate = (target - angle) * 2.2;
+    throttle = (opA.peri - R > 15) ? 0 : 1;
+  }
   if (mode === "flying") {
-    if (keys.KeyW) pitchRate = 1.2; else if (keys.KeyS) pitchRate = -1.2; else if (steerId === null) pitchRate = 0;
+    if (!AP) {
+      if (keys.KeyW) pitchRate = 1.2; else if (keys.KeyS) pitchRate = -1.2; else if (steerId === null) pitchRate = 0;
+    }
     if (keys.ShiftLeft || keys.ShiftRight) throttle = Math.min(1, throttle + 0.6 * dt);
     if (keys.ControlLeft || keys.ControlRight) throttle = Math.max(0, throttle - 0.6 * dt);
     angle += pitchRate * dt;
