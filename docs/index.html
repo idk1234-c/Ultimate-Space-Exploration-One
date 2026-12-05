@@ -59,6 +59,7 @@ var HINTS = {
 var pos = new THREE.Vector2(0, R + 1.0), vel = new THREE.Vector2(0, 0);
 var angle = 0, pitchRate = 0, throttle = 0, si = 0, fuel = STAGES[0].fuel;
 var AP = /[?&]autopilot=1/.test(location.search);
+var apPhase = "ascent";
 var mode = "idle"; // idle | flying | won | crash
 var debris = [], trail = [], trailTick = 0;
 
@@ -144,9 +145,9 @@ function fuelOf(k) { return k === si ? fuel : (k < si ? 0 : STAGES[k].fuel); }
 function orbitParams() {
   var r = pos.length(), v2 = vel.lengthSq();
   var E = v2 / 2 - MU / r;
-  var h = pos.x * vel.y - pos.y * vel.x;
-  var evx = ((v2 - MU / r) * pos.x - h * vel.y) / MU;
-  var evy = ((v2 - MU / r) * pos.y + h * vel.x) / MU;
+  var dot = pos.x * vel.x + pos.y * vel.y;
+  var evx = ((v2 - MU / r) * pos.x - dot * vel.x) / MU;
+  var evy = ((v2 - MU / r) * pos.y - dot * vel.y) / MU;
   var e = Math.sqrt(evx * evx + evy * evy);
   if (E >= 0) return { esc: true, apo: Infinity, peri: e < 1 ? -MU / (2 * E) / (1 + e) : 0 };
   var a = -MU / (2 * E);
@@ -218,7 +219,7 @@ function doStage() {
 }
 function reset() {
   mode = "idle"; pos = V2(0, R + 4); vel = V2(0, 0); angle = 0; pitchRate = 0; throttle = 0;
-  si = 0; fuel = STAGES[0].fuel; debris.forEach(function (d) { scene.remove(d.grp); }); debris = [];
+  si = 0; fuel = STAGES[0].fuel; apPhase = "ascent"; debris.forEach(function (d) { scene.remove(d.grp); }); debris = [];
   trail = []; trailGeo.setFromPoints([]); bannerEl.style.display = "none";
   stageMeshes.forEach(function (list, k) { list.forEach(function (m) { rocket.add(m); }); });
   launchEl.style.display = "block"; resetEl.style.display = "none";
@@ -237,10 +238,20 @@ function frame(now) {
   var dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (mode === "flying" && AP) {
     if (fuel === 0 && si < STAGES.length - 1) doStage();
-    var altA = pos.length() - R, opA = orbitParams();
-    var target = Math.min(Math.PI / 2, Math.max(0, (altA - 4) / 50) * Math.PI / 2);
-    pitchRate = (target - angle) * 2.2;
-    throttle = (opA.peri - R > 15) ? 0 : 1;
+    var rA = pos.length(), altA = rA - R, opA = orbitParams();
+    var vrA = (vel.x * pos.x + vel.y * pos.y) / rA;
+    var targetA;
+    if (apPhase === "ascent") {
+      throttle = 1;
+      targetA = Math.min(Math.PI / 2, Math.max(0, (altA - 4) / 50) * Math.PI / 2);
+      if (opA.apo !== Infinity && opA.apo - R > 25 && vrA > 0) apPhase = "coast";
+    } else if (apPhase === "coast") {
+      throttle = 0; targetA = Math.PI / 2;
+      if (vrA <= 0.2 && fuel > 0) apPhase = "circ";
+    } else {
+      throttle = 1; targetA = Math.PI / 2;
+    }
+    pitchRate = (targetA - angle) * 3.0;
   }
   if (mode === "flying") {
     if (!AP) {
