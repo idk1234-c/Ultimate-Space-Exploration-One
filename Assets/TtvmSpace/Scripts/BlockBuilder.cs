@@ -1,8 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace TtvmSpace {
-    /// <summary>Build mode: ghost preview, 1 m grid snap, R to rotate, LMB place, RMB delete.</summary>
+    /// <summary>Build mode: ghost preview, 1 m grid snap, R to rotate, LMB place, RMB delete. New Input System only.</summary>
     public class BlockBuilder : MonoBehaviour {
         public static BlockBuilder Instance { get; private set; }
 
@@ -23,10 +24,13 @@ namespace TtvmSpace {
         void Awake() { Instance = this; }
 
         void Update() {
+            var mouse = Mouse.current;
+            var keyboard = Keyboard.current;
+            if (mouse == null || keyboard == null) return;
             if (selected >= 0) MoveGhost();
-            if (Input.GetMouseButtonDown(0) && selected >= 0) Place();
-            if (Input.GetMouseButtonDown(1)) DeleteUnderCursor();
-            if (Input.GetKeyDown(KeyCode.R)) yaw += 90f;
+            if (mouse.leftButton.wasPressedThisFrame && selected >= 0) Place();
+            if (mouse.rightButton.wasPressedThisFrame) DeleteUnderCursor();
+            if (keyboard.rKey.wasPressedThisFrame) yaw += 90f;
         }
 
         public void SelectBlock(int paletteIndex) {
@@ -46,7 +50,9 @@ namespace TtvmSpace {
 
         void MoveGhost() {
             if (ghost == null) return;
-            var ray = buildCamera.ScreenPointToRay(Input.mousePosition);
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            var ray = buildCamera.ScreenPointToRay(mouse.position.ReadValue());
             if (Physics.Raycast(ray, out var hit, 200f, buildSurface)) {
                 ghost.SetActive(true);
                 var p = hit.point;
@@ -66,7 +72,9 @@ namespace TtvmSpace {
         }
 
         void DeleteUnderCursor() {
-            var ray = buildCamera.ScreenPointToRay(Input.mousePosition);
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            var ray = buildCamera.ScreenPointToRay(mouse.position.ReadValue());
             if (Physics.Raycast(ray, out var hit, 200f, buildSurface)) {
                 var block = hit.collider.GetComponentInParent<SnapBlock>();
                 if (block != null) placed.Remove(block.gameObject);

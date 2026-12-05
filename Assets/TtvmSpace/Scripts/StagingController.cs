@@ -1,11 +1,12 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace TtvmSpace {
-    /// <summary>Staging bar: a decoupler opens a new stage; groups fire bottom-up with one button (Space by default).</summary>
+    /// <summary>Staging bar: a decoupler opens a new stage; groups fire bottom-up with one button (Space by default). New Input System only.</summary>
     public class StagingController : MonoBehaviour {
         public CraftAssembly craft;
-        public KeyCode stageKey = KeyCode.Space;
+        public Key stageKey = Key.Space;
         readonly List<StagingGroup> stages = new List<StagingGroup>();
 
         public class StagingGroup {
@@ -13,7 +14,11 @@ namespace TtvmSpace {
             public bool fired;
         }
 
-        void Update() { if (Input.GetKeyDown(stageKey)) NextStage(); }
+        void Update() {
+            var keyboard = Keyboard.current;
+            if (keyboard == null) return;
+            if (keyboard[stageKey].wasPressedThisFrame) NextStage();
+        }
 
         public void RebuildStages() {
             stages.Clear();
