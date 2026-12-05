@@ -56,7 +56,7 @@ var HINTS = {
 };
 
 // ---- state ----
-var pos = new THREE.Vector2(0, R + 4), vel = new THREE.Vector2(0, 0);
+var pos = new THREE.Vector2(0, R + 1.0), vel = new THREE.Vector2(0, 0);
 var angle = 0, pitchRate = 0, throttle = 0, si = 0, fuel = STAGES[0].fuel;
 var mode = "idle"; // idle | flying | won | crash
 var debris = [], trail = [], trailTick = 0;
@@ -255,7 +255,7 @@ function frame(now) {
     // trail
     if (++trailTick % 3 === 0 && trail.length < 900) trail.push(V2(pos.x, pos.y));
     // crash + win checks
-    if (pos.length() < R + 2) { mode = "crash"; bannerEl.textContent = "CRASHED"; bannerEl.style.color = "#ff6b6b"; bannerEl.style.display = "block"; resetEl.style.display = "block"; setHint("crash"); }
+    if (pos.length() < R + 0.75) { mode = "crash"; bannerEl.textContent = "CRASHED"; bannerEl.style.color = "#ff6b6b"; bannerEl.style.display = "block"; resetEl.style.display = "block"; setHint("crash"); }
     var op = orbitParams();
     if (mode === "flying" && !op.esc && op.peri - R > ATMO - R) {
       mode = "won"; bannerEl.textContent = "ORBIT ACHIEVED"; bannerEl.style.color = "#7dffb0";
