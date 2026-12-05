@@ -2,24 +2,332 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ultimate Space Exploration One - TTVM Studios</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Ultimate Space Exploration One - playtest 1</title>
 <style>
-  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
-         background:#0a0e1a; color:#e8ecf4; font-family:system-ui,-apple-system,sans-serif; text-align:center; }
-  .card { max-width:560px; padding:48px 24px; }
-  h1 { font-size:2rem; margin:0 0 8px; letter-spacing:.5px; }
-  .sub { color:#8ea0c0; margin:0 0 28px; }
-  .badge { display:inline-block; border:1px solid #2b3a5c; border-radius:999px;
-           padding:8px 18px; color:#8ea0c0; font-size:.9rem; }
-  .star { color:#4f7dff; }
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;
+    touch-action:none;-webkit-user-select:none;user-select:none;font-family:system-ui,-apple-system,sans-serif;}
+  canvas{display:block;touch-action:none;}
+  #hud{position:fixed;top:calc(8px + env(safe-area-inset-top));left:10px;color:#dfe8ff;font-size:13px;
+    line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre;}
+  #hudR{position:fixed;top:calc(8px + env(safe-area-inset-top));right:10px;color:#dfe8ff;font-size:13px;
+    line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none;text-align:right;white-space:pre;}
+  #title{position:fixed;top:calc(6px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    color:#8ea0c0;font-size:11px;letter-spacing:1px;text-shadow:0 1px 3px #000;pointer-events:none;}
+  #hint{position:fixed;bottom:calc(84px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    color:#ffd97a;font-size:14px;text-shadow:0 1px 3px #000;pointer-events:none;text-align:center;max-width:80%;}
+  #banner{position:fixed;top:34%;left:50%;transform:translate(-50%,-50%);color:#7dffb0;font-size:26px;
+    font-weight:700;text-shadow:0 2px 8px #000;pointer-events:none;display:none;text-align:center;}
+  .btn{position:fixed;color:#fff;background:rgba(40,60,110,.75);border:1px solid rgba(150,180,255,.5);
+    border-radius:12px;font-size:16px;font-weight:700;padding:12px 0;text-align:center;cursor:pointer;}
+  #launch{bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:150px;}
+  #stageBtn{bottom:calc(20px + env(safe-area-inset-bottom));left:calc(8px + env(safe-area-inset-left));width:84px;}
+  #reset{top:calc(30px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:90px;
+    font-size:12px;padding:8px 0;display:none;}
 </style>
 </head>
 <body>
-<div class="card">
-  <h1><span class="star">&#9733;</span> Ultimate Space Exploration One</h1>
-  <p class="sub">A TTVM Studios game &middot; block building meets a real space program</p>
-  <span class="badge">Web build in progress &mdash; play in your browser soon, PC and mobile</span>
-</div>
+<div id="title">ULTIMATE SPACE EXPLORATION ONE &middot; PLAYTEST 1</div>
+<div id="hud"></div>
+<div id="hudR"></div>
+<div id="hint"></div>
+<div id="banner"></div>
+<div id="launch" class="btn">LAUNCH</div>
+<div id="stageBtn" class="btn">STAGE</div>
+<div id="reset" class="btn">RESET</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+// ---- world constants (scaled "toy" solar system, planar 2D physics rendered in 3D) ----
+var R = 100, ATMO = 115, MU = 1.5e5;          // planet radius, atmosphere edge, mu = g0*R^2 (g0 = 15)
+var G0 = MU / (R * R);
+var STAGES = [
+  { dry: 2.0, fuel: 24, thrust: 100, ve: 45 }, // stage 1: engine + 2 tanks + decoupler
+  { dry: 2.3, fuel: 8,  thrust: 20,  ve: 45 }  // stage 2: engine + tank + decoupler + pod
+];
+var HINTS = {
+  idle:  "LAUNCH when ready. Then pitch east (drag the left side / hold W) slowly as you climb.",
+  climb: "climbing: start pitching east (right) so you burn sideways before the atmosphere ends",
+  sideways: "apoapsis is high: pitch toward the horizon and burn sideways to raise periapsis",
+  outfuel: "OUT OF FUEL - hit STAGE",
+  orbit: "ORBIT ACHIEVED. you can let go of the controls",
+  crash: "crashed. tap RESET to try again"
+};
+
+// ---- state ----
+var pos = new THREE.Vector2(0, R + 4), vel = new THREE.Vector2(0, 0);
+var angle = 0, pitchRate = 0, throttle = 0, si = 0, fuel = STAGES[0].fuel;
+var mode = "idle"; // idle | flying | won | crash
+var debris = [], trail = [], trailTick = 0;
+
+// ---- three.js scene ----
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 3000);
+var renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x334422, 0.9));
+var sun = new THREE.DirectionalLight(0xffffff, 1.0);
+sun.position.set(300, 400, 200);
+scene.add(sun);
+
+var planet = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), new THREE.MeshLambertMaterial({ color: 0x3f7a3f }));
+scene.add(planet);
+
+// pad + tower + a few rocks
+var pad = new THREE.Mesh(new THREE.BoxGeometry(7, 0.8, 7), new THREE.MeshLambertMaterial({ color: 0x8a8f99 }));
+pad.position.set(0, R + 0.4, 0); scene.add(pad);
+var tower = new THREE.Mesh(new THREE.BoxGeometry(0.5, 9, 0.5), new THREE.MeshLambertMaterial({ color: 0xb02a2a }));
+tower.position.set(4.2, R + 5, 0); scene.add(tower);
+for (var i = 0; i < 8; i++) {
+  var rock = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.6), new THREE.MeshLambertMaterial({ color: 0x6b7a55 }));
+  var a = (i / 8) * Math.PI * 2;
+  rock.position.set(Math.sin(a) * 14, R + 0.5, Math.cos(a) * 14);
+  rock.rotation.y = a; scene.add(rock);
+}
+
+// stars
+var starGeo = new THREE.BufferGeometry();
+var starPos = [];
+for (i = 0; i < 1600; i++) {
+  var v = new THREE.Vector3().randomDirection().multiplyScalar(700 + Math.random() * 400);
+  starPos.push(v.x, v.y, v.z);
+}
+starGeo.setAttribute("position", new THREE.Float32BufferAttribute(starPos, 3));
+var starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0 });
+scene.add(new THREE.Points(starGeo, starMat));
+
+// ---- rocket meshes ----
+function cyl(r1, r2, h, color) {
+  var m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, 20), new THREE.MeshLambertMaterial({ color: color }));
+  return m;
+}
+var rocket = new THREE.Group();      // built with nose toward +Y, origin at rocket bottom
+var stageMeshes = [[], []];
+(function buildRocket() {
+  var y = 0;
+  // stage 1: engine + 2 tanks
+  var e1 = cyl(0.55, 0.75, 1.0, 0x444a55); e1.position.y = y + 0.5; y += 1.0; rocket.add(e1); stageMeshes[0].push(e1);
+  for (var k = 0; k < 2; k++) {
+    var t = cyl(0.8, 0.8, 1.6, 0xe8e8e8); t.position.y = y + 0.8; y += 1.6; rocket.add(t); stageMeshes[0].push(t);
+  }
+  var dec1 = cyl(0.85, 0.85, 0.25, 0xffb020); dec1.position.y = y + 0.12; y += 0.25; rocket.add(dec1); stageMeshes[0].push(dec1);
+  // stage 2: engine + tank + decoupler + pod
+  var e2 = cyl(0.45, 0.6, 0.8, 0x444a55); e2.position.y = y + 0.4; y += 0.8; rocket.add(e2); stageMeshes[1].push(e2);
+  var t2 = cyl(0.7, 0.7, 1.6, 0xd8dce8); t2.position.y = y + 0.8; y += 1.6; rocket.add(t2); stageMeshes[1].push(t2);
+  var dec2 = cyl(0.75, 0.75, 0.2, 0xffb020); dec2.position.y = y + 0.1; y += 0.2; rocket.add(dec2); stageMeshes[1].push(dec2);
+  var pod = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.1, 20), new THREE.MeshLambertMaterial({ color: 0xd84040 }));
+  pod.position.y = y + 0.55; rocket.add(pod); stageMeshes[1].push(pod);
+  rocket.userData.height = y + 1.1;
+})();
+// exhaust flames (one per stage), parented to the rocket group
+var flames = [new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.6, 12), new THREE.MeshBasicMaterial({ color: 0xffa030 })),
+              new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.0, 12), new THREE.MeshBasicMaterial({ color: 0xffd060 }))];
+flames[0].rotation.x = Math.PI; flames[1].rotation.x = Math.PI;
+scene.add(rocket);
+var flameY = [0, 0]; // set when staging: flame sits under the active engine
+// orbit trail
+var trailGeo = new THREE.BufferGeometry();
+var trailLine = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0x66d9ff, transparent: true, opacity: 0.55 }));
+scene.add(trailLine);
+
+// ---- helpers ----
+function V2(x, y) { return new THREE.Vector2(x, y); }
+function upVec(p) { var r = p.length(); return p.clone().divideScalar(r || 1); }
+function eastOf(up) { return V2(up.y, -up.x); }
+function noseDir() { var up = upVec(pos), e = eastOf(up); return up.multiplyScalar(Math.cos(angle)).add(e.multiplyScalar(Math.sin(angle))); }
+function totalMass() { var m = 0; for (var k = si; k < STAGES.length; k++) m += STAGES[k].dry + Math.max(0, fuelOf(k)); return Math.max(0.1, m); }
+function fuelOf(k) { return k === si ? fuel : (k < si ? 0 : STAGES[k].fuel); }
+function orbitParams() {
+  var r = pos.length(), v2 = vel.lengthSq();
+  var E = v2 / 2 - MU / r;
+  var h = pos.x * vel.y - pos.y * vel.x;
+  var evx = ((v2 - MU / r) * pos.x - h * vel.y) / MU;
+  var evy = ((v2 - MU / r) * pos.y + h * vel.x) / MU;
+  var e = Math.sqrt(evx * evx + evy * evy);
+  if (E >= 0) return { esc: true, apo: Infinity, peri: e < 1 ? -MU / (2 * E) / (1 + e) : 0 };
+  var a = -MU / (2 * E);
+  return { esc: false, apo: a * (1 + e), peri: a * (1 - e) };
+}
+function setHint(key) { hintEl.textContent = HINTS[key]; }
+
+// ---- DOM ----
+var hudEl = document.getElementById("hud"), hudR = document.getElementById("hudR"),
+    hintEl = document.getElementById("hint"), bannerEl = document.getElementById("banner"),
+    launchEl = document.getElementById("launch"), stageEl = document.getElementById("stageBtn"),
+    resetEl = document.getElementById("reset");
+
+// ---- input ----
+var keys = {};
+addEventListener("keydown", function (e) {
+  keys[e.code] = true;
+  if (e.code === "Space") { doStage(); e.preventDefault(); }
+  if (e.code === "KeyR") reset();
+  if (e.code === "Enter" && mode === "idle") launch();
+});
+addEventListener("keyup", function (e) { keys[e.code] = false; });
+
+var steerId = null, steerStartY = 0, thrId = null;
+renderer.domElement.addEventListener("pointerdown", function (e) {
+  e.preventDefault();
+  if (e.clientX < innerWidth * 0.45 && steerId === null) { steerId = e.pointerId; steerStartY = e.clientY; }
+  else if (e.clientX > innerWidth * 0.82 && thrId === null) { thrId = e.pointerId; setThrottleFromY(e.clientY); }
+});
+addEventListener("pointermove", function (e) {
+  if (e.pointerId === steerId) pitchRate = Math.max(-1, Math.min(1, (e.clientY - steerStartY) / 90)) * -1.4;
+  else if (e.pointerId === thrId) setThrottleFromY(e.clientY);
+});
+function endPointer(e) {
+  if (e.pointerId === steerId) { steerId = null; pitchRate = 0; }
+  if (e.pointerId === thrId) thrId = null;
+}
+addEventListener("pointerup", endPointer);
+addEventListener("pointercancel", endPointer);
+function setThrottleFromY(y) { throttle = Math.max(0, Math.min(1, 1 - y / innerHeight)); }
+
+launchEl.addEventListener("pointerdown", function (e) { e.stopPropagation(); launch(); });
+stageEl.addEventListener("pointerdown", function (e) { e.stopPropagation(); doStage(); });
+resetEl.addEventListener("pointerdown", function (e) { e.stopPropagation(); reset(); });
+
+// ---- actions ----
+function launch() {
+  if (mode !== "idle") return;
+  mode = "flying"; throttle = 1; launchedAt = performance.now();
+  launchEl.style.display = "none";
+  setHint("climb");
+}
+var launchedAt = 0;
+function doStage() {
+  if (mode !== "flying") return;
+  if (si >= STAGES.length - 1) return;
+  // detach the spent stage as drifting debris
+  var up = upVec(pos), e = eastOf(up), dir = noseDir();
+  var grp = new THREE.Group();
+  stageMeshes[si].forEach(function (m) { grp.add(m); }); // moves meshes out of rocket group
+  grp.position.set(pos.x, pos.y, 0);
+  grp.quaternion.copy(rocket.quaternion);
+  scene.add(grp);
+  var dvel = vel.clone().multiplyScalar(0.98).add(e.clone().multiplyScalar(0.8)).add(dir.clone().multiplyScalar(-1.5));
+  debris.push({ grp: grp, pos: pos.clone(), vel: dvel, t: 0 });
+  si++; fuel = STAGES[si].fuel;
+  flameY[si] = true;
+  if (si === STAGES.length - 1) setHint(orbitParams().apo - R > ATMO - R ? "sideways" : "climb");
+}
+function reset() {
+  mode = "idle"; pos = V2(0, R + 4); vel = V2(0, 0); angle = 0; pitchRate = 0; throttle = 0;
+  si = 0; fuel = STAGES[0].fuel; debris.forEach(function (d) { scene.remove(d.grp); }); debris = [];
+  trail = []; trailGeo.setFromPoints([]); bannerEl.style.display = "none";
+  stageMeshes.forEach(function (list, k) { list.forEach(function (m) { rocket.add(m); }); });
+  launchEl.style.display = "block"; resetEl.style.display = "none";
+  setHint("idle");
+}
+reset();
+
+// ---- staging bookkeeping for flames ----
+// flame[0] under stage1 engine, flame[1] under stage2 engine; toggle visibility in sync()
+var flameAnchor = [V2(0, -0.1), V2(0, 0)];
+
+// ---- main loop ----
+var last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  var dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (mode === "flying") {
+    if (keys.KeyW) pitchRate = 1.2; else if (keys.KeyS) pitchRate = -1.2; else if (steerId === null) pitchRate = 0;
+    if (keys.ShiftLeft || keys.ShiftRight) throttle = Math.min(1, throttle + 0.6 * dt);
+    if (keys.ControlLeft || keys.ControlRight) throttle = Math.max(0, throttle - 0.6 * dt);
+    angle += pitchRate * dt;
+    var steps = 4, h = dt / steps;
+    for (var s = 0; s < steps; s++) {
+      var r = pos.length(), up = upVec(pos);
+      var acc = up.clone().multiplyScalar(-MU / (r * r));
+      if (fuel > 0 && throttle > 0) {
+        var e = eastOf(up), dir = up.multiplyScalar(Math.cos(angle)).add(e.multiplyScalar(Math.sin(angle)));
+        acc.add(dir.multiplyScalar(throttle * STAGES[si].thrust / totalMass()));
+        fuel = Math.max(0, fuel - throttle * STAGES[si].thrust / STAGES[si].ve * h);
+        if (fuel === 0 && si < STAGES.length - 1) setHint("outfuel");
+      }
+      vel.add(acc.multiplyScalar(h));
+      pos.add(vel.clone().multiplyScalar(h));
+    }
+    // trail
+    if (++trailTick % 3 === 0 && trail.length < 900) trail.push(V2(pos.x, pos.y));
+    // crash + win checks
+    if (pos.length() < R + 2) { mode = "crash"; bannerEl.textContent = "CRASHED"; bannerEl.style.color = "#ff6b6b"; bannerEl.style.display = "block"; resetEl.style.display = "block"; setHint("crash"); }
+    var op = orbitParams();
+    if (mode === "flying" && !op.esc && op.peri - R > ATMO - R) {
+      mode = "won"; bannerEl.textContent = "ORBIT ACHIEVED"; bannerEl.style.color = "#7dffb0";
+      bannerEl.style.display = "block"; setHint("orbit");
+    }
+    // debris physics
+    debris.forEach(function (d) {
+      d.t += dt; var r = d.pos.length(), up = upVec(d.pos);
+      d.vel.add(up.multiplyScalar(-MU / (r * r) * dt));
+      d.pos.add(d.vel.clone().multiplyScalar(dt));
+      d.grp.position.set(d.pos.x, d.pos.y, 0);
+    });
+    debris = debris.filter(function (d) { if (d.t > 15 || d.pos.length() < R) { scene.remove(d.grp); return false; } return true; });
+  }
+  // hints mid-flight (only when not already showing outfuel/orbit)
+  if (mode === "flying") {
+    var op2 = orbitParams(), alt = pos.length() - R;
+    if (fuel > 0 && hintEl.textContent !== HINTS.outfuel) {
+      if (op2.apo - R > ATMO - R && op2.peri - R <= ATMO - R) setHint("sideways");
+      else if (alt > 6) setHint("climb");
+    }
+  }
+
+  // ---- sync visuals ----
+  var up = upVec(pos), east = eastOf(up), nose = noseDir();
+  rocket.position.set(pos.x, pos.y, 0);
+  rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(nose.x, nose.y, 0));
+  flames.forEach(function (f, k) {
+    var active = (k === si) && (mode === "flying") && fuel > 0 && throttle > 0;
+    f.visible = active;
+    if (active) {
+      f.scale.set(1, 0.6 + throttle * (0.7 + Math.random() * 0.5), 1);
+      f.position.set(0, flameBaseY(k) - 1.2, 0);
+    }
+  });
+  // move unburned stages' meshes so the stack shrinks after jettison: simplest, meshes already moved out.
+  starMat.opacity = Math.max(0, Math.min(1, (pos.length() - R - 8) / 30));
+  scene.background = new THREE.Color().lerpColors(new THREE.Color(0x87b8ff), new THREE.Color(0x02040a),
+    Math.max(0, Math.min(1, (pos.length() - R - 2) / 45)));
+  // trail geometry
+  if (trailTick % 6 === 0) trailGeo.setFromPoints(trail.map(function (p) { return new THREE.Vector3(p.x, p.y, 0); }));
+
+  // camera: world-fixed chase view, so you watch the rocket pitch over against the horizon
+  var dist = 12 + Math.min(14, vel.length() * 0.14);
+  camera.position.set(pos.x - east.x * dist + up.x * 2.5, pos.y - east.y * dist + up.y * 2.5, dist * 0.55);
+  camera.lookAt(pos.x + east.x * 3, pos.y + east.y * 3, 0);
+
+  // ---- HUD ----
+  var r = pos.length(), spd = vel.length(), op3 = orbitParams();
+  hudEl.textContent =
+    "ALT " + (r - R).toFixed(1) + "\n" +
+    "SPD " + spd.toFixed(1) + "\n" +
+    "APO " + (op3.esc ? "ESC" : Math.max(0, op3.apo - R).toFixed(1)) + "\n" +
+    "PERI " + (op3.esc ? "ESC" : Math.max(0, op3.peri - R).toFixed(1));
+  hudR.textContent =
+    "STAGE " + (si + 1) + "/" + STAGES.length + "\n" +
+    "FUEL " + Math.round(100 * fuel / STAGES[si].fuel) + "%\n" +
+    "THR " + Math.round(100 * throttle) + "%";
+  renderer.render(scene, camera);
+}
+function flameBaseY(k) {
+  // height (local Y) of the bottom of the active stage's engine
+  if (k === 0) return 0;
+  return 5.25; // stage 2 engine bottom (measured stack: 1.0 + 3.2 + 0.25 + 0.8)
+}
+requestAnimationFrame(frame);
+
+addEventListener("resize", function () {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+})();
+</script>
 </body>
 </html>
