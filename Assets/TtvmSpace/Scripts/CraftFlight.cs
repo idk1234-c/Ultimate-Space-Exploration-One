@@ -2,7 +2,9 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace TtvmSpace {
-    /// <summary>Flight: throttle (Shift/Ctrl), staging (Space), WASD gimbal steering, quicksave stub. New Input System only. Units: mass in tonnes, thrust in kN, so kN/tonne = m/s^2.</summary>
+    /// <summary>Flight: throttle (Shift/Ctrl or the touch slider), staging (Space / STAGE button),
+    /// WASD or joystick steering, quicksave stub. New Input System only.
+    /// Units: mass in tonnes, thrust in kN, so kN/tonne = m/s^2.</summary>
     [RequireComponent(typeof(Rigidbody), typeof(CraftAssembly))]
     public class CraftFlight : MonoBehaviour {
         public StagingController staging;
@@ -21,10 +23,12 @@ namespace TtvmSpace {
 
         void Update() {
             var keyboard = Keyboard.current;
-            if (keyboard == null) return;
-            if (keyboard.leftShiftKey.isPressed) throttle = Mathf.Clamp01(throttle + 0.5f * Time.deltaTime);
-            if (keyboard.leftCtrlKey.isPressed) throttle = Mathf.Clamp01(throttle - 0.5f * Time.deltaTime);
-            if (keyboard.f5Key.wasPressedThisFrame) Quicksave();
+            if (keyboard != null) {
+                if (keyboard.leftShiftKey.isPressed) throttle = Mathf.Clamp01(throttle + 0.5f * Time.deltaTime);
+                if (keyboard.leftCtrlKey.isPressed) throttle = Mathf.Clamp01(throttle - 0.5f * Time.deltaTime);
+                if (keyboard.f5Key.wasPressedThisFrame) Quicksave();
+            }
+            if (MobileControls.TouchActive) throttle = MobileControls.Instance.Throttle;
         }
 
         void FixedUpdate() {
@@ -41,12 +45,19 @@ namespace TtvmSpace {
         }
 
         void Gimbal(EngineBlock e) {
-            var keyboard = Keyboard.current;
-            if (keyboard == null || e.def.gimbalDegrees <= 0f) return;
-            float pitch = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
-            float yaw = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
+            if (e.def.gimbalDegrees <= 0f) return;
+            float pitch, yawInput;
+            if (MobileControls.TouchActive) {
+                var s = MobileControls.Instance.Steer;
+                pitch = s.y; yawInput = s.x;
+            } else {
+                var keyboard = Keyboard.current;
+                if (keyboard == null) return;
+                pitch = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
+                yawInput = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
+            }
             e.transform.localRotation = Quaternion.Slerp(e.transform.localRotation,
-                Quaternion.Euler(pitch * e.def.gimbalDegrees, yaw * e.def.gimbalDegrees, 0f),
+                Quaternion.Euler(pitch * e.def.gimbalDegrees, yawInput * e.def.gimbalDegrees, 0f),
                 Time.fixedDeltaTime * 8f);
         }
 

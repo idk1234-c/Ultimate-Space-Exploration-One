@@ -3,7 +3,8 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace TtvmSpace {
-    /// <summary>Staging bar: a decoupler opens a new stage; groups fire bottom-up with one button (Space by default). New Input System only.</summary>
+    /// <summary>Staging bar: a decoupler opens a new stage; groups fire bottom-up with one button
+    /// (Space on desktop, STAGE button on touch). New Input System only.</summary>
     public class StagingController : MonoBehaviour {
         public CraftAssembly craft;
         public Key stageKey = Key.Space;
@@ -16,8 +17,8 @@ namespace TtvmSpace {
 
         void Update() {
             var keyboard = Keyboard.current;
-            if (keyboard == null) return;
-            if (keyboard[stageKey].wasPressedThisFrame) NextStage();
+            if (keyboard != null && keyboard[stageKey].wasPressedThisFrame) NextStage();
+            if (MobileControls.TouchActive && MobileControls.Instance.ConsumeStageTap()) NextStage();
         }
 
         public void RebuildStages() {

@@ -3,7 +3,8 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace TtvmSpace {
-    /// <summary>Build mode: ghost preview, 1 m grid snap, R to rotate, LMB place, RMB delete. New Input System only.</summary>
+    /// <summary>Build mode: ghost preview, 1 m grid snap, R to rotate, LMB place, RMB delete.
+    /// On touch: tap to place, ROT button rotates. New Input System only.</summary>
     public class BlockBuilder : MonoBehaviour {
         public static BlockBuilder Instance { get; private set; }
 
@@ -24,12 +25,20 @@ namespace TtvmSpace {
         void Awake() { Instance = this; }
 
         void Update() {
-            var mouse = Mouse.current;
             var keyboard = Keyboard.current;
-            if (mouse == null || keyboard == null) return;
-            if (selected >= 0) MoveGhost();
+            var mouse = Mouse.current;
+            if (keyboard == null || mouse == null) return;
+
+            if (MobileControls.TouchActive) {
+                if (selected >= 0) MoveGhostAt(MobileControls.Instance.LastTapScreenPos);
+                if (MobileControls.Instance.ConsumeRotateTap()) yaw += 90f;
+                if (MobileControls.Instance.ConsumePlaceTap() && selected >= 0) Place();
+                return;
+            }
+
+            if (selected >= 0) MoveGhostAt(mouse.position.ReadValue());
             if (mouse.leftButton.wasPressedThisFrame && selected >= 0) Place();
-            if (mouse.rightButton.wasPressedThisFrame) DeleteUnderCursor();
+            if (mouse.rightButton.wasPressedThisFrame) DeleteUnderCursor(mouse.position.ReadValue());
             if (keyboard.rKey.wasPressedThisFrame) yaw += 90f;
         }
 
@@ -48,12 +57,10 @@ namespace TtvmSpace {
             foreach (var rb in ghost.GetComponentsInChildren<Rigidbody>()) rb.isKinematic = true;
         }
 
-        void MoveGhost() {
+        void MoveGhostAt(Vector2 screenPos) {
             if (ghost == null) return;
-            var mouse = Mouse.current;
-            if (mouse == null) return;
-            var ray = buildCamera.ScreenPointToRay(mouse.position.ReadValue());
-            if (Physics.Raycast(ray, out var hit, 200f, buildSurface)) {
+            var ray = buildCamera.ScreenPointToRay(screenPos);
+            if (Physics.Raycast(ray, out var hit, 500f, buildSurface)) {
                 ghost.SetActive(true);
                 var p = hit.point;
                 ghost.transform.SetPositionAndRotation(
@@ -71,11 +78,9 @@ namespace TtvmSpace {
             placed.Add(go);
         }
 
-        void DeleteUnderCursor() {
-            var mouse = Mouse.current;
-            if (mouse == null) return;
-            var ray = buildCamera.ScreenPointToRay(mouse.position.ReadValue());
-            if (Physics.Raycast(ray, out var hit, 200f, buildSurface)) {
+        void DeleteUnderCursor(Vector2 screenPos) {
+            var ray = buildCamera.ScreenPointToRay(screenPos);
+            if (Physics.Raycast(ray, out var hit, 500f, buildSurface)) {
                 var block = hit.collider.GetComponentInParent<SnapBlock>();
                 if (block != null) placed.Remove(block.gameObject);
                 Destroy(hit.collider.gameObject);

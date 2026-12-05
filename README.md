@@ -44,3 +44,10 @@ Names, skins, music and art stay original. Mechanics are fine to borrow; Trailma
 ## Standing label
 
 Page gets "Made for PC / not for mobile" per the game-pages rule (game 1 is flexible if touch ends up working).
+
+## Mobile + GitHub Pages (added Dec 5)
+
+- `MobileControls.cs` adds touch controls: tap to place blocks, ROT button, left-side joystick for steering, right-edge throttle slider, STAGE button. The UI builds itself at runtime; nothing to wire in a scene.
+- The site deploys from `docs/` automatically: every push to main publishes `docs/` to GitHub Pages via `.github/workflows/deploy-pages.yml`. Right now that is the placeholder page.
+- When milestone 1 is playable: build for WebGL in Unity (File > Build Settings > WebGL), drop the build files (index.html, Build/, StreamingAssets/) into `docs/`, push, and the playable game goes live at the Pages URL. Touch controls come along automatically.
+- Later, if you want CI to build it for you, that needs Unity license secrets (UNITY_EMAIL / UNITY_PASSWORD / UNITY_SERIAL via game-ci); local builds skip that entirely.
