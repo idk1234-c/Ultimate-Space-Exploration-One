@@ -24,6 +24,18 @@
   #stageBtn{bottom:calc(20px + env(safe-area-inset-bottom));left:calc(8px + env(safe-area-inset-left));width:84px;}
   #reset{top:calc(30px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:90px;
     font-size:12px;padding:8px 0;display:none;}
+  #devBtn{position:fixed;top:calc(30px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));
+    width:auto;font-size:11px;padding:6px 10px;border-radius:9px;background:rgba(20,30,60,.55);opacity:.7;}
+  #devGate,#devMenu{position:fixed;inset:0;background:rgba(2,4,12,.88);display:none;align-items:center;
+    justify-content:center;z-index:20;}
+  .panel{background:#0b1330;border:1px solid rgba(150,180,255,.5);border-radius:14px;padding:18px;
+    text-align:center;color:#dfe8ff;min-width:230px;}
+  #devCode{margin:10px 0 4px;padding:10px;font-size:20px;letter-spacing:6px;text-align:center;border-radius:8px;
+    border:1px solid rgba(150,180,255,.5);background:#000;color:#fff;width:170px;}
+  #devMsg{color:#ff6b6b;font-size:13px;min-height:16px;}
+  #devMenu .btn{position:static;display:block;margin:8px auto;width:200px;font-size:13px;padding:9px 0;}
+  #devMenu h3{margin:0 0 6px;font-size:14px;color:#8ea0c0;letter-spacing:1px;}
+  #dbgState{font-size:11px;color:#7dffb0;margin-top:8px;min-height:14px;}
 </style>
 </head>
 <body>
@@ -35,6 +47,9 @@
 <div id="launch" class="btn">LAUNCH</div>
 <div id="stageBtn" class="btn">STAGE</div>
 <div id="reset" class="btn">RESET</div>
+<div id="devBtn" class="btn">DEV</div>
+<div id="devGate"><div class="panel"><div style="font-size:13px;color:#8ea0c0;letter-spacing:1px;">ENTER DEV CODE</div><input id="devCode" inputmode="numeric" maxlength="6" autocomplete="off"><div id="devMsg"></div><div id="devOk" class="btn">UNLOCK</div><div id="devNo" class="btn">CANCEL</div></div></div>
+<div id="devMenu"><div class="panel"><h3>DEBUG MODE</h3><div id="dbgAp" class="btn">AUTOPILOT</div><div id="dbgFuel" class="btn">INFINITE FUEL</div><div id="dbgOrbit" class="btn">INSTANT ORBIT</div><div id="dbgSlow" class="btn">SLOW TIME</div><div id="dbgReset" class="btn">RESET ROCKET</div><div id="dbgClose" class="btn">CLOSE</div><div id="dbgState"></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
 <script>
 (function(){
@@ -236,6 +251,7 @@ var last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   var dt = Math.min(0.05, (now - last) / 1000); last = now;
+  dt *= TS;
   if (mode === "flying" && AP) {
     if (fuel === 0 && si < STAGES.length - 1) doStage();
     var rA = pos.length(), altA = rA - R, opA = orbitParams();
@@ -267,7 +283,8 @@ function frame(now) {
       if (fuel > 0 && throttle > 0) {
         var e = eastOf(up), dir = up.multiplyScalar(Math.cos(angle)).add(e.multiplyScalar(Math.sin(angle)));
         acc.add(dir.multiplyScalar(throttle * STAGES[si].thrust / totalMass()));
-        fuel = Math.max(0, fuel - throttle * STAGES[si].thrust / STAGES[si].ve * h);
+        if (INFUEL) fuel = STAGES[si].fuel;
+        else fuel = Math.max(0, fuel - throttle * STAGES[si].thrust / STAGES[si].ve * h);
         if (fuel === 0 && si < STAGES.length - 1) setHint("outfuel");
       }
       vel.add(acc.multiplyScalar(h));
@@ -347,6 +364,53 @@ requestAnimationFrame(frame);
 addEventListener("resize", function () {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---- dev mode gate (code 021120) ----
+var devBtn = document.getElementById("devBtn"), devGate = document.getElementById("devGate"),
+    devMenu = document.getElementById("devMenu"), devCode = document.getElementById("devCode"),
+    devMsg = document.getElementById("devMsg"), dbgState = document.getElementById("dbgState"),
+    devOk = document.getElementById("devOk"), devNo = document.getElementById("devNo");
+var INFUEL = false, TS = 1;
+function dbgRefresh() {
+  dbgState.textContent = (AP ? "AUTOPILOT ON" : "AUTOPILOT OFF") + " | " +
+    (INFUEL ? "INFINITE FUEL ON" : "FUEL NORMAL") + " | " + (TS < 1 ? "TIME 0.25x" : "TIME 1x");
+}
+function dbgToggle(fn) {
+  return function (e) { e.stopPropagation(); fn(); dbgRefresh(); };
+}
+devBtn.addEventListener("pointerdown", function (e) {
+  e.stopPropagation(); devGate.style.display = "flex"; devMsg.textContent = ""; devCode.value = "";
+  setTimeout(function () { devCode.focus(); }, 60);
+});
+function devUnlock() {
+  if (devCode.value.trim() === "021120") {
+    devGate.style.display = "none"; devMenu.style.display = "flex"; dbgRefresh();
+  } else { devMsg.textContent = "wrong code"; devCode.value = ""; }
+}
+devOk.addEventListener("pointerdown", function (e) { e.stopPropagation(); devUnlock(); });
+devNo.addEventListener("pointerdown", function (e) { e.stopPropagation(); devGate.style.display = "none"; });
+devCode.addEventListener("keydown", function (e) {
+  e.stopPropagation(); if (e.key === "Enter") devUnlock();
+});
+document.getElementById("dbgAp").addEventListener("pointerdown", dbgToggle(function () { AP = !AP; }));
+document.getElementById("dbgFuel").addEventListener("pointerdown", dbgToggle(function () {
+  INFUEL = !INFUEL; if (INFUEL) fuel = STAGES[si].fuel;
+}));
+document.getElementById("dbgOrbit").addEventListener("pointerdown", function (e) {
+  e.stopPropagation();
+  var rr = R + 30, vc = Math.sqrt(MU / rr);
+  pos.set(0, rr); vel.set(vc, 0); angle = Math.PI / 2; pitchRate = 0; throttle = 0;
+  si = 0; fuel = STAGES[0].fuel; apPhase = "coast"; mode = "flying"; resetEl.style.display = "none";
+  bannerEl.textContent = "ORBIT ACHIEVED"; bannerEl.style.color = "#7dffb0"; bannerEl.style.display = "block";
+  setHint("orbit");
+});
+document.getElementById("dbgSlow").addEventListener("pointerdown", dbgToggle(function () { TS = TS < 1 ? 1 : 0.25; }));
+document.getElementById("dbgReset").addEventListener("pointerdown", function (e) {
+  e.stopPropagation(); reset(); bannerEl.style.display = "none";
+});
+document.getElementById("dbgClose").addEventListener("pointerdown", function (e) {
+  e.stopPropagation(); devMenu.style.display = "none";
 });
 })();
 </script>
